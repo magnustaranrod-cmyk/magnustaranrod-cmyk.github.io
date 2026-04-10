@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="no">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Badevann & Batteri (30 min)</title>
+
+    <style>
+        body {
+            margin: 0;
+            font-family: 'Helvetica Neue', Arial, sans-serif;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            transition: all 0.8s ease;
+            text-align: center;
+            overflow: hidden;
+        }
+
+        /* Spenningsboks for AGM */
+        .voltage-box {
+            position: absolute;
+            top: 15px;
+            left: 15px;
+            background: rgba(255, 255, 255, 0.9);
+            padding: 10px 15px;
+            border-radius: 12px;
+            font-size: 1rem;
+            font-weight: 700;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.2);
+            color: #333;
+        }
+
+        .voltage-box span {
+            font-size: 0.7rem;
+            font-weight: normal;
+            opacity: 0.6;
+            display: block;
+            text-transform: uppercase;
+        }
+
+        /* Hovedkort */
+        .card {
+            background: rgba(255, 255, 255, 0.85);
+            padding: 30px;
+            border-radius: 30px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+            width: 85%;
+            max-width: 350px;
+            backdrop-filter: blur(5px);
+        }
+
+        #temp-val {
+            font-size: 5rem;
+            font-weight: 800;
+            margin: 0;
+            line-height: 1;
+        }
+
+        #icon {
+            font-size: 5rem;
+            margin-bottom: 15px;
+            display: block;
+        }
+
+        #status-text {
+            font-size: 1.2rem;
+            font-weight: bold;
+            margin-bottom: 10px;
+            min-height: 1.5em;
+        }
+
+        #update-time {
+            font-size: 0.7rem;
+            color: rgba(0,0,0,0.4);
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        /* Tilstander basert på temp */
+        .cold { background-color: #003366; color: #ffffff; }
+        .mild { background-color: #4db8ff; color: #003366; }
+        .hot  { background: linear-gradient(45deg, #ffcc33, #ff6600); color: #803300; }
+
+        /* Animasjoner */
+        @keyframes charge-pulse {
+            0% { color: #2ecc71; transform: scale(1); }
+            50% { color: #27ae60; transform: scale(1.05); }
+            100% { color: #2ecc71; transform: scale(1); }
+        }
+
+        @keyframes critical-blink {
+            0% { background: rgba(255, 0, 0, 0.8); color: white; }
+            50% { background: rgba(255, 255, 255, 0.9); color: red; }
+            100% { background: rgba(255, 0, 0, 0.8); color: white; }
+        }
+    </style>
+</head>
+
+<body class="cold">
+
+    <div class="voltage-box" id="v-box">
+        <span>Batteri AGM</span>
+        <div id="voltage-val">-- V</div>
+    </div>
+
+    <div class="card">
+        <span id="icon">⏳</span>
+        <div id="status-text">Henter data...</div>
+        <h1 id="temp-val">--°C</h1>
+        <div id="update-time">Kobler til Shelly...</div>
+    </div>
+
+    <script>
+        const AUTH_KEY = "M2M0MjU5dWlkACDB8A0DFBB517B5F440B976368D66858E96FC3DD8F3144938E0CC0A08529B90B6C2FDAC6B561D30";
+        const SERVER_URL = "https://shelly-232-eu.shelly.cloud";
+        const DEVICE_ID = "a0a3b3670f70";
+
+        const body = document.body;
+        const tempVal = document.getElementById('temp-val');
+        const icon = document.getElementById('icon');
+        const statusText = document.getElementById('status-text');
+        const updateTime = document.getElementById('update-time');
+        const voltageVal = document.getElementById('voltage-val');
+        const vBox = document.getElementById('v-box');
+
+        async function updateDashboard() {
+            const url = `${SERVER_URL}/device/status?id=${DEVICE_ID}&auth_key=${AUTH_KEY}`;
+
+            try {
+                const response = await fetch(url);
+                if (!response.ok) throw new Error("Feil");
+                const data = await response.json();
+
+                if (data.isok) {
+                    const status = data.data.device_status;
+
+                    // Temperatur (ID: 100)
+                    const t = status?.["temperature:100"]?.tC;
+                    if (typeof t === "number") {
+                        tempVal.innerText = t.toFixed(1) + "°C";
+                        if (t < 16) { body.className = 'cold'; icon.innerText = "🥶"; statusText.innerText = "For kaldt!"; }
+                        else if (t <= 21) { body.className = 'mild'; icon.innerText = "🏊"; statusText.innerText = "Friskt og godt!"; }
+                        else { body.className = 'hot'; icon.innerText = "🛟"; statusText.innerText = "BADEFEST! 🏖️"; }
+                    }
+
+                    // Spenning (ID: 100)
+                    const v = status?.["voltmeter:100"]?.voltage;
+                    if (typeof v === "number") {
+                        voltageVal.innerText = v.toFixed(1) + " V";
+                        vBox.style.animation = "none";
+                        voltageVal.style.animation = "none";
+                        voltageVal.style.color = "#333";
+
+                        if (v > 14.2) { 
+                            voltageVal.style.animation = "charge-pulse 1.5s infinite"; 
+                            statusText.innerText = "CTEK Hurtiglader... ⚡";
+                        } else if (v >= 13.2) {
+                            voltageVal.style.color = "#27ae60";
+                        } else if (v < 11.9) {
+                            vBox.style.animation = "critical-blink 0.6s infinite";
+                        }
+                    }
+
+                    updateTime.innerText = "Oppdatert: " + new Date().toLocaleTimeString('no-NO', {hour: '2-digit', minute:'2-digit'});
+                }
+            } catch (err) {
+                console.error("Cloud error", err);
+            }
+        }
+
+        // Hent data med en gang
+        updateDashboard();
+        
+        // Oppdater hvert 30. minutt (1800000 ms)
+        setInterval(updateDashboard, 1800000);
+    </script>
+</body>
+</html>
